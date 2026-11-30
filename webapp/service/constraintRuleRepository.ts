@@ -43,7 +43,7 @@ function parsePersistedRules(raw: string): unknown {
   }
 }
 
-function normalizeRule(value: unknown): ConstraintRule {
+function normalizeRule(value: unknown, contextId?: string): ConstraintRule {
   if (!isRecord(value)) throw new Error("本地约束规则记录格式无效");
   const ast = isConstraintRuleAst(value.ast)
     ? structuredClone(value.ast)
@@ -78,6 +78,28 @@ function normalizeRule(value: unknown): ConstraintRule {
   const rawSource = isRecord(value.source) ? value.source : {};
   const sourceType: ConstraintRuleSource =
     rawSource.type === "AI" || rawSource.type === "BLUEPRINT" ? rawSource.type : "MANUAL";
+  const mockSample =
+    contextId === "ctx-SUV"
+      ? constraintRuleSamples.find((sample) => sample.id === value.id)
+      : undefined;
+  const unchangedMockSample =
+    mockSample &&
+    isConstraintRuleAst(value.ast) &&
+    value.code === mockSample.code &&
+    value.name === mockSample.name &&
+    value.description === mockSample.description &&
+    JSON.stringify(ast) === JSON.stringify(mockSample.ast)
+      ? mockSample
+      : undefined;
+  const businessGroupId =
+    typeof value.businessGroupId === "string" &&
+    value.businessGroupId.trim() &&
+    !(unchangedMockSample && value.businessGroupId === UNCATEGORIZED_BUSINESS_GROUP_ID)
+      ? value.businessGroupId
+      : (unchangedMockSample?.businessGroupId ?? UNCATEGORIZED_BUSINESS_GROUP_ID);
+  const ruleType = isConstraintActionType(value.ruleType)
+    ? value.ruleType
+    : unchangedMockSample?.ruleType;
   const rawBlueprint = isRecord(value.blueprint) ? value.blueprint : {};
   const positions = isRecord(rawBlueprint.positions)
     ? (rawBlueprint.positions as ConstraintRule["blueprint"]["positions"])
@@ -87,11 +109,8 @@ function normalizeRule(value: unknown): ConstraintRule {
     code: value.code,
     name: value.name,
     description: typeof value.description === "string" ? value.description : "",
-    businessGroupId:
-      typeof value.businessGroupId === "string" && value.businessGroupId.trim()
-        ? value.businessGroupId
-        : UNCATEGORIZED_BUSINESS_GROUP_ID,
-    ...(isConstraintActionType(value.ruleType) ? { ruleType: value.ruleType } : {}),
+    businessGroupId,
+    ...(ruleType ? { ruleType } : {}),
     status,
     ...(disabledStatus ? { disabledStatus } : {}),
     expression: formatConstraintExpression(ast),
@@ -269,7 +288,7 @@ export class ConstraintRuleRepository {
         contexts: Object.fromEntries(
           Object.entries(parsed.contexts).map(([contextId, rules]) => [
             contextId,
-            rules.map(normalizeRule)
+            rules.map((rule) => normalizeRule(rule, contextId))
           ])
         )
       };
@@ -284,7 +303,7 @@ export class ConstraintRuleRepository {
       contexts: Object.fromEntries(
         Object.entries(legacy.contexts).map(([contextId, rules]) => [
           contextId,
-          rules.map(normalizeRule)
+          rules.map((rule) => normalizeRule(rule, contextId))
         ])
       )
     };

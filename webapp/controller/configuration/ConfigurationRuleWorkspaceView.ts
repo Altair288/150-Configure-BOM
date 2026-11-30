@@ -29,6 +29,7 @@ import type { SegmentedButton$SelectionChangeEvent } from "sap/m/SegmentedButton
 import Text from "sap/m/Text";
 import Title from "sap/m/Title";
 import ToolbarSpacer from "sap/m/ToolbarSpacer";
+import Icon from "sap/ui/core/Icon";
 import Item from "sap/ui/core/Item";
 import Event from "sap/ui/base/Event";
 import type Context from "sap/ui/model/Context";
@@ -92,6 +93,7 @@ type RuleMetadata = {
 type RuleNavigationRuleNode = {
   kind: "rule";
   ruleId: string;
+  icon: string;
   title: string;
   summary: string;
   info: string;
@@ -131,6 +133,18 @@ const groupActionOrder: ConstraintActionType[] = [
   "REMOVE",
   "DEFAULT"
 ];
+
+const constraintRuleIcons: Record<ConstraintActionType, string> = {
+  REQUIRE: "sap-icon://accept",
+  EXCLUDE: "sap-icon://decline",
+  SET: "sap-icon://edit",
+  RESTRICT: "sap-icon://filter",
+  DERIVE: "sap-icon://process",
+  DEFAULT: "sap-icon://action-settings",
+  RECOMMEND: "sap-icon://action-settings",
+  ADD: "sap-icon://add",
+  REMOVE: "sap-icon://decline"
+};
 
 const operatorSummarySymbols: Partial<Record<ConstraintOperator, string>> = {
   EQUALS: "=",
@@ -409,6 +423,9 @@ export default class ConfigurationRuleWorkspaceView {
               width: "100%",
               alignItems: "Center",
               items: [
+                new Icon({ src: node.icon, size: "0.875rem" }).addStyleClass(
+                  "cmConstraintRuleTreeIcon"
+                ),
                 textContent,
                 new ObjectStatus({
                   text: node.info,
@@ -559,9 +576,10 @@ export default class ConfigurationRuleWorkspaceView {
         return {
           kind: "rule",
           ruleId: rule.id,
+          icon: this.constraintRuleIcon(rule),
           title: rule.name,
           summary: this.ruleSummary(rule),
-          info: `●${relatedCount ? ` ↗${relatedCount}` : ""}`,
+          info: status.label,
           statusState: status.state,
           tooltip: `${status.label}${
             relatedCount
@@ -575,6 +593,11 @@ export default class ConfigurationRuleWorkspaceView {
     }));
     this.rulesModel.setProperty("/navigationGroups", navigationGroups);
     this.updateDeleteRuleButtonState();
+  }
+
+  private constraintRuleIcon(rule: ConstraintRule): string {
+    const type = rule.ruleType ?? rule.ast.actions[0]?.type;
+    return type ? constraintRuleIcons[type] : "sap-icon://action-settings";
   }
 
   private matchesStatusFilter(rule: ConstraintRule): boolean {

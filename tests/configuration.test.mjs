@@ -523,6 +523,23 @@ test("constraint seeds use current context features and respect value domains", 
   const rules = createConstraintRuleSamples(features);
   assert.equal(rules.length, 5);
   assert.deepEqual(
+    rules.map((rule) => [rule.id, rule.businessGroupId, rule.ruleType]),
+    [
+      ["rule-sunroof-interior", "SUV-INTERIOR", "REQUIRE"],
+      ["rule-sunroof-roof-rack", "SUV-EXTERIOR", "EXCLUDE"],
+      ["rule-awd-battery", "SUV-POWERTRAIN", "RESTRICT"],
+      ["rule-winter-kit", "SUV-INTERIOR", "REQUIRE"],
+      ["rule-complex-market", "SUV-MARKET", "REQUIRE"]
+    ]
+  );
+  assert.ok(
+    rules.every((rule) =>
+      store.groups.some(
+        (group) => group.id === rule.businessGroupId && group.contextId === "ctx-SUV"
+      )
+    )
+  );
+  assert.deepEqual(
     rules.flatMap((rule) => validateConstraintRule(rule, rules, features)),
     []
   );

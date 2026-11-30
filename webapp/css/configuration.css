@@ -788,6 +788,10 @@
   min-height: 0;
   flex: 1 1 0%;
   overflow-y: auto;
+  background-color: var(--sapList_Background);
+}
+.cmConstraintRuleTree .sapMTreeItemBaseChildren {
+  background-color: transparent;
 }
 .cmConstraintRuleTree .cmConstraintRuleGroupTreeItem {
   min-height: 2rem;
@@ -805,12 +809,22 @@
 }
 .cmConstraintRuleTreeItem .sapMLIBContent {
   padding: 0.25rem 0.55rem 0.3rem;
+  background-color: transparent;
+}
+.cmConstraintRuleTreeItem {
+  background-color: transparent;
+}
+.cmConstraintRuleTreeIcon {
+  flex: 0 0 auto;
+  margin-inline-end: 0.5rem;
+  color: var(--sapContent_LabelColor);
 }
 .cmConstraintRuleTreeText {
   min-width: 0;
 }
 .cmConstraintRuleTreeTitle {
   overflow: hidden;
+  color: var(--sapList_TextColor);
   font-size: 0.8rem;
   font-weight: 600;
   text-overflow: ellipsis;
@@ -818,7 +832,9 @@
 }
 .cmConstraintRuleTreeSummary {
   overflow: hidden;
+  color: var(--sapContent_LabelColor);
   font-size: 0.7rem;
+  font-weight: 400;
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
@@ -830,6 +846,24 @@
 .cmConstraintRuleTreeItem.sapMLIBSelected {
   border-inline-start: 2px solid var(--sapSelectedColor);
   background: var(--sapList_SelectionBackground);
+}
+.cmConstraintRuleTreeItem.sapMLIBSelected .sapMLIBContent {
+  background-color: transparent;
+}
+.cmConstraintRuleTreeItem.sapMLIBSelected .cmConstraintRuleTreeTitle {
+  color: var(--sapList_TextColor);
+  font-weight: 600;
+}
+.cmConstraintRuleTreeItem.sapMLIBSelected .cmConstraintRuleTreeSummary {
+  color: var(--sapContent_LabelColor);
+  font-weight: 400;
+}
+.cmConstraintRuleTree.sapMList .cmConstraintRuleTreeItem .cmConstraintRuleTreeSummary,
+.cmConstraintRuleTree.sapMList
+  .cmConstraintRuleTreeItem.sapMLIBSelected
+  .cmConstraintRuleTreeSummary {
+  color: var(--sapContent_LabelColor);
+  font-weight: 400;
 }
 .cmConstraintRuleDetail {
   min-width: 0;
