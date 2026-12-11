@@ -146,8 +146,7 @@ export default class ConstraintRelationshipOverlay {
           [...relation.rules].every(([ruleId, detail]) => {
             const previousDetail = previous.rules.get(ruleId);
             return (
-              previousDetail?.name === detail.name &&
-              previousDetail.summary === detail.summary
+              previousDetail?.name === detail.name && previousDetail.summary === detail.summary
             );
           }) &&
           relation.sourceName === previous.sourceName &&
@@ -527,11 +526,9 @@ export default class ConstraintRelationshipOverlay {
       .map(({ name, summary }) => [name, summary].filter(Boolean).join("\n"))
       .filter(Boolean);
     const relationshipPath = `${relation.sourceName} → ${relation.typeLabel} → ${relation.targetName}`;
-    return (
-      ruleDescriptions.length
-        ? `${ruleDescriptions.join("\n\n")}\n${relationshipPath}`
-        : relationshipPath
-    );
+    return ruleDescriptions.length
+      ? `${ruleDescriptions.join("\n\n")}\n${relationshipPath}`
+      : relationshipPath;
   }
 
   private showRelationshipTooltip(
