@@ -62,6 +62,7 @@ import type {
   ConstraintAction,
   ConstraintActionType,
   ConstraintConflict,
+  ConstraintFormulaOperator,
   ConstraintExpression,
   ConstraintOperator,
   ConstraintPredicate,
@@ -93,9 +94,7 @@ type RuleMetadata = {
 type RuleNavigationRuleNode = {
   kind: "rule";
   ruleId: string;
-  icon: string;
   title: string;
-  summary: string;
   info: string;
   statusState: "Error" | "Information" | "Success" | "None";
   tooltip: string;
@@ -133,18 +132,6 @@ const groupActionOrder: ConstraintActionType[] = [
   "REMOVE",
   "DEFAULT"
 ];
-
-const constraintRuleIcons: Record<ConstraintActionType, string> = {
-  REQUIRE: "sap-icon://accept",
-  EXCLUDE: "sap-icon://decline",
-  SET: "sap-icon://edit",
-  RESTRICT: "sap-icon://filter",
-  DERIVE: "sap-icon://process",
-  DEFAULT: "sap-icon://action-settings",
-  RECOMMEND: "sap-icon://action-settings",
-  ADD: "sap-icon://add",
-  REMOVE: "sap-icon://decline"
-};
 
 const operatorSummarySymbols: Partial<Record<ConstraintOperator, string>> = {
   EQUALS: "=",
@@ -236,7 +223,9 @@ export default class ConfigurationRuleWorkspaceView {
   private advancedMode: AdvancedWorkspaceMode = "expression";
   private rulesTree?: Tree;
   private detailsStatus?: ObjectStatus;
-  private ruleMetaStatus?: ObjectStatus;
+  private ruleNameText?: Text;
+  private ruleVersionStatus?: ObjectStatus;
+  private ruleSourceStatus?: ObjectStatus;
   private expressionEditor?: ConfigurationExpressionEditor;
   private expressionHost?: VBox;
   private blueprintHost?: VBox;
@@ -262,7 +251,6 @@ export default class ConfigurationRuleWorkspaceView {
   private designerView?: ConfigurationRuleDesignerView;
   private designerToolbarItems: Control[] = [];
   private designerHistoryToolbarItems: Control[] = [];
-  private ruleNameInput?: Input;
   private blueprintNeedsLoad = true;
   private blueprintSelection?: BlueprintPredicateSelection;
   private blueprintInspectorFields?: VBox;
@@ -401,18 +389,12 @@ export default class ConfigurationRuleWorkspaceView {
           }).addStyleClass("cmConstraintRuleGroupTreeItem");
         }
 
-        const textContent = new VBox({
-          width: "100%",
-          items: [
-            new Text({ text: node.title, wrapping: false, tooltip: node.title }).addStyleClass(
-              "cmConstraintRuleTreeTitle"
-            ),
-            new Text({ text: node.summary, wrapping: true }).addStyleClass(
-              "cmConstraintRuleTreeSummary"
-            )
-          ]
-        }).addStyleClass("cmConstraintRuleTreeText");
-        textContent.setLayoutData(
+        const title = new Text({
+          text: node.title,
+          wrapping: false,
+          tooltip: node.title
+        }).addStyleClass("cmConstraintRuleTreeTitle");
+        title.setLayoutData(
           new FlexItemData({ growFactor: 1, shrinkFactor: 1, baseSize: "0%", minWidth: "0" })
         );
         const item = new CustomTreeItem(id, {
@@ -423,10 +405,10 @@ export default class ConfigurationRuleWorkspaceView {
               width: "100%",
               alignItems: "Center",
               items: [
-                new Icon({ src: node.icon, size: "0.875rem" }).addStyleClass(
+                new Icon({ src: "sap-icon://document-text", size: "0.875rem" }).addStyleClass(
                   "cmConstraintRuleTreeIcon"
                 ),
-                textContent,
+                title,
                 new ObjectStatus({
                   text: node.info,
                   state: node.statusState,
@@ -576,9 +558,7 @@ export default class ConfigurationRuleWorkspaceView {
         return {
           kind: "rule",
           ruleId: rule.id,
-          icon: this.constraintRuleIcon(rule),
           title: rule.name,
-          summary: this.ruleSummary(rule),
           info: status.label,
           statusState: status.state,
           tooltip: `${status.label}${
@@ -593,11 +573,6 @@ export default class ConfigurationRuleWorkspaceView {
     }));
     this.rulesModel.setProperty("/navigationGroups", navigationGroups);
     this.updateDeleteRuleButtonState();
-  }
-
-  private constraintRuleIcon(rule: ConstraintRule): string {
-    const type = rule.ruleType ?? rule.ast.actions[0]?.type;
-    return type ? constraintRuleIcons[type] : "sap-icon://action-settings";
   }
 
   private matchesStatusFilter(rule: ConstraintRule): boolean {
@@ -928,18 +903,36 @@ export default class ConfigurationRuleWorkspaceView {
   private describeAction(action: ConstraintAction): string {
     if (!action.derivation)
       return `${actionSummarySymbols[action.type]} ${this.describeExpression(action.target)}`;
+    const derivation = action.derivation;
     const target = "feature" in action.target ? action.target.feature : "";
     const name = this.features.find((feature) => feature.code === target)?.name ?? target;
-    const sources =
-      action.derivation.kind === "MAP"
-        ? [action.derivation.source]
-        : action.derivation.formula.operands.flatMap((operand) =>
-            operand.kind === "FEATURE" ? [operand.feature] : []
-          );
-    const sourceNames = sources.map(
-      (code) => this.features.find((feature) => feature.code === code)?.name ?? code
-    );
-    return `${actionSummarySymbols[action.type]} ${sourceNames.join(" + ")} → ${name}`;
+    if (derivation.kind === "MAP") {
+      const sourceName =
+        this.features.find((feature) => feature.code === derivation.source)?.name ??
+        derivation.source;
+      return `${actionSummarySymbols[action.type]} ${sourceName} → ${name}`;
+    }
+
+    const operatorSymbols: Record<ConstraintFormulaOperator, string> = {
+      ADD: "+",
+      SUBTRACT: "−",
+      MULTIPLY: "×",
+      DIVIDE: "÷",
+      MIN: tr("cmConstraintFormulaMin"),
+      MAX: tr("cmConstraintFormulaMax")
+    };
+    const formula = derivation.formula.operands
+      .map((operand, index) => {
+        const value =
+          operand.kind === "FEATURE"
+            ? (this.features.find((feature) => feature.code === operand.feature)?.name ??
+              operand.feature)
+            : String(operand.value);
+        const operator = derivation.formula.operators[index - 1];
+        return index === 0 || !operator ? value : `${operatorSymbols[operator]} ${value}`;
+      })
+      .join(" ");
+    return `➔ ${name} = ƒ(${formula})`;
   }
 
   private setPreviewConflicts(conflicts: ConstraintConflict[]): void {
@@ -954,43 +947,46 @@ export default class ConfigurationRuleWorkspaceView {
     this.renderRuleList();
   }
 
-  private ruleMetadata(rule: ConstraintRule): string {
+  private ruleCreationMethod(rule: ConstraintRule): string {
     const sourceLabels = {
       MANUAL: "Manual",
       BLUEPRINT: "Blueprint",
       AI: "AI Generated"
     } satisfies Record<ConstraintRule["source"]["type"], string>;
-    const source = tr(sourceLabels[rule.source.type]);
-    return trFormat(
-      "cmConstraintRuleMetadata",
-      [rule.version, source],
-      `V${rule.version} · ${source}`
-    );
+    return tr(sourceLabels[rule.source.type]);
+  }
+
+  private updateRuleHeader(rule: ConstraintRule): void {
+    this.ruleNameText?.setText(rule.name);
+    this.ruleNameText?.setTooltip(rule.name);
+    this.ruleVersionStatus?.setText(`V${rule.version}`);
+    this.ruleSourceStatus?.setText(this.ruleCreationMethod(rule));
   }
 
   private buildRuleDetail(): VBox {
-    this.ruleNameInput = new Input({
+    this.ruleNameText = new Text({
+      text: this.currentRule.name,
       width: "11rem",
-      value: this.currentRule.name,
-      change: (event: InputBase$ChangeEvent) => {
-        this.updateWorkingRule(
-          { ...this.currentRule, name: event.getSource().getValue() },
-          "metadata"
-        );
-      }
-    }).addStyleClass("cmConstraintRuleNameInput");
-    this.ruleNameInput.setLayoutData(new OverflowToolbarLayoutData({ priority: "High" }));
+      wrapping: false,
+      tooltip: this.currentRule.name
+    }).addStyleClass("cmConstraintRuleNameText");
+    this.ruleNameText.setLayoutData(new OverflowToolbarLayoutData({ priority: "High" }));
     const currentStatus = this.ruleNavigatorStatus(this.currentRule);
     this.detailsStatus = new ObjectStatus({
       text: currentStatus.label,
       state: currentStatus.state
-    });
+    }).addStyleClass("cmConstraintDetailPill");
     this.detailsStatus.setLayoutData(new OverflowToolbarLayoutData({ priority: "Low" }));
-    this.ruleMetaStatus = new ObjectStatus({
-      text: this.ruleMetadata(this.currentRule),
+    this.ruleVersionStatus = new ObjectStatus({
+      text: `V${this.currentRule.version}`,
       state: "None"
-    });
-    this.ruleMetaStatus.setLayoutData(new OverflowToolbarLayoutData({ priority: "Low" }));
+    }).addStyleClass("cmConstraintDetailPill");
+    this.ruleVersionStatus.setLayoutData(new OverflowToolbarLayoutData({ priority: "Low" }));
+    this.ruleSourceStatus = new ObjectStatus({
+      text: this.ruleCreationMethod(this.currentRule),
+      state: "None"
+    }).addStyleClass("cmConstraintDetailPill");
+    this.ruleSourceStatus.setLayoutData(new OverflowToolbarLayoutData({ priority: "Low" }));
 
     this.expressionEditor = new ConfigurationExpressionEditor({
       rule: this.currentRule,
@@ -1018,6 +1014,7 @@ export default class ConfigurationRuleWorkspaceView {
       features: this.features,
       rule: this.currentRule,
       rules: () => this.rulesForPreview(),
+      describeRule: (rule) => this.ruleSummary(rule),
       isNewDraft: () => this.currentRuleIsNew,
       canEdit: this.canEdit,
       onRuleChange: (rule) => this.updateWorkingRule(rule, "designer"),
@@ -1102,13 +1099,14 @@ export default class ConfigurationRuleWorkspaceView {
     const ruleCodeText = new Text({ text: "{rules>/currentRule/code}" }).addStyleClass(
       "cmConstraintRuleCode"
     );
-    ruleCodeText.setLayoutData(new OverflowToolbarLayoutData({ priority: "Low" }));
+    ruleCodeText.setLayoutData(new OverflowToolbarLayoutData({ priority: "High" }));
     const toolbar = new OverflowToolbar({
       content: [
-        this.ruleNameInput,
         ruleCodeText,
-        this.ruleMetaStatus,
+        this.ruleNameText,
         this.detailsStatus,
+        this.ruleVersionStatus,
+        this.ruleSourceStatus,
         ...this.designerToolbarItems,
         new ToolbarSpacer(),
         ...this.designerHistoryToolbarItems,
@@ -1167,8 +1165,7 @@ export default class ConfigurationRuleWorkspaceView {
     this.currentRuleDirty = this.unsavedRuleIds.has(ruleId);
     this.blueprintNeedsLoad = true;
     this.rulesModel.setProperty("/currentRule", this.currentRule);
-    this.ruleNameInput?.setValue(this.currentRule.name);
-    this.ruleMetaStatus?.setText(this.ruleMetadata(this.currentRule));
+    this.updateRuleHeader(this.currentRule);
     const status = this.ruleNavigatorStatus(this.currentRule);
     this.detailsStatus?.setText(status.label);
     this.detailsStatus?.setState(status.state);
@@ -1188,14 +1185,10 @@ export default class ConfigurationRuleWorkspaceView {
       return;
     }
     const groups = this.businessGroups();
-    if (!groups.length) {
-      MessageToast.show(tr("cmConstraintNoBusinessGroups"));
-      return;
-    }
     const ruleTypes = this.ruleTypeOptions();
     new ConfigurationDialogService(() => this.rulesTree).openEditDialog(
       tr("cmConstraintCreateDialogTitle"),
-      this.ruleMetadataFields("", "", undefined, groups, ruleTypes),
+      this.ruleMetadataFields("", UNCATEGORIZED_BUSINESS_GROUP_ID, undefined, groups, ruleTypes),
       (values) => {
         const metadata = this.readRuleMetadata(values, groups, ruleTypes);
         if (!metadata) return false;
@@ -1219,6 +1212,7 @@ export default class ConfigurationRuleWorkspaceView {
   ): Field[] {
     const groupLabels: Record<string, string> = {
       "": tr("cmConstraintSelectBusinessGroup"),
+      [UNCATEGORIZED_BUSINESS_GROUP_ID]: tr("cmConstraintUnclassified"),
       ...Object.fromEntries(groups.map((group) => [group.id, group.name]))
     };
     const ruleTypeLabels: Record<string, string> = {
@@ -1231,9 +1225,9 @@ export default class ConfigurationRuleWorkspaceView {
         key: "businessGroupId",
         label: "cmConstraintBusinessGroup",
         value: businessGroupId,
-        options: ["", ...groups.map((group) => group.id)],
+        options: ["", UNCATEGORIZED_BUSINESS_GROUP_ID, ...groups.map((group) => group.id)],
         optionLabels: groupLabels,
-        required: true
+        required: false
       },
       {
         key: "ruleType",
@@ -1252,10 +1246,14 @@ export default class ConfigurationRuleWorkspaceView {
   ): RuleMetadata | undefined {
     const name = typeof values.name === "string" ? values.name.trim() : "";
     if (!name) return undefined;
-    const businessGroupId =
+    const selectedBusinessGroupId =
       typeof values.businessGroupId === "string" ? values.businessGroupId : "";
-    if (!groups.some((group) => group.id === businessGroupId)) {
-      MessageToast.show(tr("cmConstraintBusinessGroupRequired"));
+    const businessGroupId = selectedBusinessGroupId || UNCATEGORIZED_BUSINESS_GROUP_ID;
+    if (
+      businessGroupId !== UNCATEGORIZED_BUSINESS_GROUP_ID &&
+      !groups.some((group) => group.id === businessGroupId)
+    ) {
+      MessageToast.show(tr("cmConstraintBusinessGroupInvalid"));
       return undefined;
     }
     const selectedType = typeof values.ruleType === "string" ? values.ruleType : "";
@@ -1306,8 +1304,7 @@ export default class ConfigurationRuleWorkspaceView {
     this.currentRuleIsNew = true;
     this.blueprintNeedsLoad = true;
     this.rulesModel.setProperty("/currentRule", rule);
-    this.ruleNameInput?.setValue(rule.name);
-    this.ruleMetaStatus?.setText(this.ruleMetadata(rule));
+    this.updateRuleHeader(rule);
     this.detailsStatus?.setText(this.ruleNavigatorStatus(rule).label);
     this.detailsStatus?.setState(this.ruleNavigatorStatus(rule).state);
     this.expressionEditor?.setRule(rule);
@@ -1324,10 +1321,6 @@ export default class ConfigurationRuleWorkspaceView {
     const rule = this.rules.find((item) => item.id === ruleId);
     if (!rule) return;
     const groups = this.businessGroups();
-    if (!groups.length) {
-      MessageToast.show(tr("cmConstraintNoBusinessGroups"));
-      return;
-    }
     const ruleTypes = this.ruleTypeOptions();
     new ConfigurationDialogService(() => this.rulesTree).openEditDialog(
       tr("cmConstraintEditDialogTitle"),
@@ -1413,8 +1406,7 @@ export default class ConfigurationRuleWorkspaceView {
     this.currentRuleIsNew = this.newRuleDraftIds.has(rule.id);
     this.blueprintNeedsLoad = true;
     this.rulesModel.setProperty("/currentRule", this.currentRule);
-    this.ruleNameInput?.setValue(rule.name);
-    this.ruleMetaStatus?.setText(this.ruleMetadata(rule));
+    this.updateRuleHeader(rule);
     const status = this.ruleNavigatorStatus(rule);
     this.detailsStatus?.setText(status.label);
     this.detailsStatus?.setState(status.state);
@@ -1439,8 +1431,7 @@ export default class ConfigurationRuleWorkspaceView {
     this.currentRuleIsNew = false;
     this.blueprintNeedsLoad = true;
     this.rulesModel.setProperty("/currentRule", this.currentRule);
-    this.ruleNameInput?.setValue(rule.name);
-    this.ruleMetaStatus?.setText(this.ruleMetadata(rule));
+    this.updateRuleHeader(rule);
     this.detailsStatus?.setText(tr("cmDesignerAIStagedStatus"));
     this.detailsStatus?.setState("Warning");
     this.expressionEditor?.setRules(this.rules);
@@ -1454,7 +1445,7 @@ export default class ConfigurationRuleWorkspaceView {
 
   private updateWorkingRule(
     rule: ConstraintRule,
-    origin: "designer" | "expression" | "blueprint" | "metadata"
+    origin: "designer" | "expression" | "blueprint"
   ): void {
     this.currentRule = {
       ...structuredClone(rule),
@@ -1476,12 +1467,11 @@ export default class ConfigurationRuleWorkspaceView {
           );
     this.rulesModel.setProperty("/currentRule", this.currentRule);
     this.expressionEditor?.setRules(this.rules);
-    this.ruleMetaStatus?.setText(this.ruleMetadata(this.currentRule));
+    this.updateRuleHeader(this.currentRule);
     this.detailsStatus?.setText(tr("未保存变更"));
     this.detailsStatus?.setState("Warning");
     if (origin !== "expression") this.expressionEditor?.setRule(this.currentRule);
     if (origin !== "designer") this.designerView?.setRule(this.currentRule, this.currentRuleIsNew);
-    if (origin !== "metadata") this.ruleNameInput?.setValue(this.currentRule.name);
     if (origin !== "blueprint") {
       this.blueprintNeedsLoad = true;
       if (this.mode === "advanced" && this.advancedMode === "blueprint")
@@ -1492,14 +1482,6 @@ export default class ConfigurationRuleWorkspaceView {
 
   private saveCurrentRule(): void {
     if (!this.canEdit()) return;
-    if (
-      this.currentRuleIsNew &&
-      this.currentRule.source.type === "MANUAL" &&
-      !this.businessGroups().some((group) => group.id === this.currentRule.businessGroupId)
-    ) {
-      MessageToast.show(tr("cmConstraintBusinessGroupRequired"));
-      return;
-    }
     if (!this.expressionEditor?.isExpressionValid()) {
       this.detailsStatus?.setText(tr("表达式语法无效"));
       this.detailsStatus?.setState("Error");
@@ -1517,14 +1499,10 @@ export default class ConfigurationRuleWorkspaceView {
       this.currentRule = structuredClone(saved);
       this.currentRuleDirty = false;
       this.currentRuleIsNew = false;
-      this.ruleMetaStatus?.setText(this.ruleMetadata(saved));
+      this.updateRuleHeader(saved);
       this.designerView?.setRule(saved, false);
       const status = this.ruleNavigatorStatus(saved);
-      this.detailsStatus?.setText(
-        status.key === "disabled" || status.key === "conflict"
-          ? status.label
-          : trFormat("cmConstraintValidatedVersion", [saved.version], `已验证 · V${saved.version}`)
-      );
+      this.detailsStatus?.setText(status.label);
       this.detailsStatus?.setState(status.key === "disabled" ? "None" : status.state);
       this.renderRuleList();
       MessageToast.show(tr("约束规则已保存到当前 Context。"));
@@ -1590,8 +1568,7 @@ export default class ConfigurationRuleWorkspaceView {
     this.currentRuleIsNew = true;
     this.blueprintNeedsLoad = true;
     this.rulesModel.setProperty("/currentRule", rule);
-    this.ruleNameInput?.setValue(rule.name);
-    this.ruleMetaStatus?.setText(this.ruleMetadata(rule));
+    this.updateRuleHeader(rule);
     const status = this.ruleNavigatorStatus(rule);
     this.detailsStatus?.setText(status.label);
     this.detailsStatus?.setState(status.state);

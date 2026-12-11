@@ -170,6 +170,7 @@ interface ConfigurationRuleDesignerOptions {
   features: FeatureDefinition[];
   rule: ConstraintRule;
   rules: () => ConstraintRule[];
+  describeRule: (rule: ConstraintRule) => string;
   isNewDraft: () => boolean;
   canEdit: () => boolean;
   onRuleChange: (rule: ConstraintRule) => void;
@@ -2291,12 +2292,18 @@ export default class ConfigurationRuleDesignerView {
         ...relationship,
         ruleId: rule.id,
         ruleName: rule.name,
+        ruleSummary: this.options.describeRule(rule),
         sourceName: this.featuresByCode.get(relationship.source)?.name ?? relationship.source,
         targetName: this.featuresByCode.get(relationship.target)?.name ?? relationship.target,
         typeLabel: this.actionLabel(relationship.type)
       }))
     );
-    this.relationshipOverlay.setRelationships(relationships, this.currentRule.id);
+    this.relationshipOverlay.setRelationships(
+      relationships,
+      this.currentRule.id,
+      this.currentRule.name,
+      this.options.describeRule(this.currentRule)
+    );
     this.updateRelationshipSections(relationships);
     const projectedCondition = this.hasConfiguredCondition()
       ? normalizeConstraintConditionForDesigner(this.currentRule.ast.condition)

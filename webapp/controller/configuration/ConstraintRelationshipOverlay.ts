@@ -4,6 +4,7 @@ import type ObjectPageLayout from "sap/uxap/ObjectPageLayout";
 export interface RuleConstraintRelationship extends ConstraintRelationship {
   ruleId: string;
   ruleName: string;
+  ruleSummary: string;
   sourceName: string;
   targetName: string;
   typeLabel: string;
@@ -30,7 +31,7 @@ interface RelationshipLayout extends ConstraintRelationshipSpan {
 
 interface AggregatedRelationship extends ConstraintRelationship {
   ruleIds: Set<string>;
-  ruleNames: Set<string>;
+  rules: Map<string, { name: string; summary: string }>;
   sourceName: string;
   targetName: string;
   typeLabel: string;
@@ -81,6 +82,11 @@ export default class ConstraintRelationshipOverlay {
   private readonly stickyHeaders = new Set<HTMLElement>();
   private animationFrame?: number;
   private relationshipTooltip?: HTMLDivElement;
+  private ruleDescriptionPanel?: HTMLDivElement;
+  private ruleDescriptionTitle?: HTMLDivElement;
+  private ruleDescriptionText?: HTMLDivElement;
+  private selectedRuleName = "";
+  private selectedRuleDescription = "";
   private hoveredRelationshipKey?: string;
   private disposed = false;
   private readonly objectPage: ObjectPageLayout;
@@ -91,12 +97,19 @@ export default class ConstraintRelationshipOverlay {
 
   public setRelationships(
     relationships: readonly RuleConstraintRelationship[],
-    selectedRuleId: string
+    selectedRuleId: string,
+    selectedRuleName: string,
+    selectedRuleDescription: string
   ): void {
+    this.selectedRuleName = selectedRuleName;
+    this.selectedRuleDescription = selectedRuleDescription;
+    this.updateRuleDescription();
+
     const grouped = new Map<string, AggregatedRelationship>();
     for (const {
       ruleId,
       ruleName,
+      ruleSummary,
       sourceName,
       targetName,
       typeLabel,
@@ -106,12 +119,12 @@ export default class ConstraintRelationshipOverlay {
       const existing = grouped.get(key);
       if (existing) {
         existing.ruleIds.add(ruleId);
-        existing.ruleNames.add(ruleName);
+        existing.rules.set(ruleId, { name: ruleName, summary: ruleSummary });
       } else {
         grouped.set(key, {
           ...relation,
           ruleIds: new Set([ruleId]),
-          ruleNames: new Set([ruleName]),
+          rules: new Map([[ruleId, { name: ruleName, summary: ruleSummary }]]),
           sourceName,
           targetName,
           typeLabel
@@ -122,22 +135,26 @@ export default class ConstraintRelationshipOverlay {
     if (
       selectedRuleId === this.selectedRuleId &&
       next.length === this.relationships.length &&
-      next.every(
-        (relation, index) => {
-          const previous = this.relationships[index];
-          return (
-            previous !== undefined &&
-            relationshipKey(relation) === relationshipKey(previous) &&
-            relation.ruleIds.size === previous.ruleIds.size &&
-            [...relation.ruleIds].every((ruleId) => previous.ruleIds.has(ruleId)) &&
-            relation.ruleNames.size === previous.ruleNames.size &&
-            [...relation.ruleNames].every((ruleName) => previous.ruleNames.has(ruleName)) &&
-            relation.sourceName === previous.sourceName &&
-            relation.targetName === previous.targetName &&
-            relation.typeLabel === previous.typeLabel
-          );
-        }
-      )
+      next.every((relation, index) => {
+        const previous = this.relationships[index];
+        return (
+          previous !== undefined &&
+          relationshipKey(relation) === relationshipKey(previous) &&
+          relation.ruleIds.size === previous.ruleIds.size &&
+          [...relation.ruleIds].every((ruleId) => previous.ruleIds.has(ruleId)) &&
+          relation.rules.size === previous.rules.size &&
+          [...relation.rules].every(([ruleId, detail]) => {
+            const previousDetail = previous.rules.get(ruleId);
+            return (
+              previousDetail?.name === detail.name &&
+              previousDetail.summary === detail.summary
+            );
+          }) &&
+          relation.sourceName === previous.sourceName &&
+          relation.targetName === previous.targetName &&
+          relation.typeLabel === previous.typeLabel
+        );
+      })
     )
       return;
 
@@ -182,10 +199,24 @@ export default class ConstraintRelationshipOverlay {
     this.relationshipTooltip.setAttribute("role", "tooltip");
     this.relationshipTooltip.hidden = true;
     document.body.appendChild(this.relationshipTooltip);
+    this.ruleDescriptionPanel = document.createElement("div");
+    this.ruleDescriptionPanel.className = "cmConstraintRelationshipDescription";
+    this.ruleDescriptionPanel.setAttribute("role", "status");
+    this.ruleDescriptionPanel.setAttribute("aria-live", "polite");
+    this.ruleDescriptionPanel.setAttribute("aria-atomic", "true");
+    this.ruleDescriptionPanel.hidden = true;
+    this.ruleDescriptionTitle = document.createElement("div");
+    this.ruleDescriptionTitle.className = "cmConstraintRelationshipDescriptionTitle";
+    this.ruleDescriptionText = document.createElement("div");
+    this.ruleDescriptionText.className = "cmConstraintRelationshipDescriptionText";
+    this.ruleDescriptionPanel.append(this.ruleDescriptionTitle, this.ruleDescriptionText);
+    document.body.appendChild(this.ruleDescriptionPanel);
+    this.updateRuleDescription();
     svg.addEventListener("pointerover", this.handleRelationshipPointerOver);
     svg.addEventListener("pointermove", this.handleRelationshipPointerMove);
     svg.addEventListener("pointerout", this.handleRelationshipPointerOut);
     scrollRoot.addEventListener("scroll", this.handleScroll, { passive: true });
+    window.addEventListener("resize", this.handleScroll, { passive: true });
 
     if (typeof ResizeObserver !== "undefined")
       this.resizeObserver = new ResizeObserver(this.handleResize);
@@ -207,6 +238,8 @@ export default class ConstraintRelationshipOverlay {
     this.disposed = true;
     this.relationships = [];
     this.relationshipsByKey.clear();
+    this.selectedRuleName = "";
+    this.selectedRuleDescription = "";
     this.detachDom();
   }
 
@@ -287,6 +320,45 @@ export default class ConstraintRelationshipOverlay {
     const layouts = this.getRelationshipLayouts(scrollRoot, svgRect);
     assignConstraintRelationshipLanes(layouts);
     this.renderPaths(layouts);
+    this.positionRuleDescription();
+  }
+
+  private updateRuleDescription(): void {
+    const panel = this.ruleDescriptionPanel;
+    const title = this.ruleDescriptionTitle;
+    const description = this.ruleDescriptionText;
+    if (!panel || !title || !description) return;
+    title.textContent = this.selectedRuleName;
+    description.textContent = this.selectedRuleDescription;
+    panel.setAttribute("aria-label", this.selectedRuleName);
+    panel.hidden = !this.selectedRuleDescription.trim();
+    if (!panel.hidden) this.positionRuleDescription();
+  }
+
+  private positionRuleDescription(): void {
+    const scrollRoot = this.scrollRoot;
+    const panel = this.ruleDescriptionPanel;
+    if (!scrollRoot || !panel || !this.selectedRuleDescription.trim()) return;
+
+    const rootBounds = scrollRoot.getBoundingClientRect();
+    const left = Math.max(rootBounds.left, 0);
+    const scrollbarInset = Math.max(scrollRoot.offsetWidth - scrollRoot.clientWidth, 12);
+    const right = Math.min(rootBounds.right - scrollbarInset, window.innerWidth);
+    const top = Math.max(rootBounds.top, 0);
+    const bottom = Math.min(rootBounds.bottom, window.innerHeight);
+    const inset = 12;
+    const availableWidth = right - left - inset * 2;
+    const availableHeight = bottom - top - inset * 2;
+    if (availableWidth <= 0 || availableHeight <= 0) {
+      panel.hidden = true;
+      return;
+    }
+
+    panel.hidden = false;
+    panel.style.maxWidth = `${availableWidth}px`;
+    panel.style.maxHeight = `${availableHeight}px`;
+    panel.style.left = `${Math.max(left + inset, right - inset - panel.offsetWidth)}px`;
+    panel.style.top = `${Math.max(top + inset, bottom - inset - panel.offsetHeight)}px`;
   }
 
   private updateStickyHeaders(scrollRoot: HTMLElement): void {
@@ -438,8 +510,7 @@ export default class ConstraintRelationshipOverlay {
   private updatePathHighlighting(): void {
     for (const [key, path] of this.paths) {
       const relation = this.relationshipsByKey.get(key);
-      const selected =
-        relation !== undefined && relation.ruleIds.has(this.selectedRuleId ?? "");
+      const selected = relation !== undefined && relation.ruleIds.has(this.selectedRuleId ?? "");
       path.classList.toggle("cmConstraintRelationshipOverlayPath--selected", selected);
     }
   }
@@ -452,9 +523,15 @@ export default class ConstraintRelationshipOverlay {
   }
 
   private relationshipTooltipText(relation: AggregatedRelationship): string {
-    const ruleNames = [...relation.ruleNames].join(" · ");
-    const description = `${relation.sourceName} → ${relation.typeLabel} → ${relation.targetName}`;
-    return ruleNames ? `${ruleNames}\n${description}` : description;
+    const ruleDescriptions = [...relation.rules.values()]
+      .map(({ name, summary }) => [name, summary].filter(Boolean).join("\n"))
+      .filter(Boolean);
+    const relationshipPath = `${relation.sourceName} → ${relation.typeLabel} → ${relation.targetName}`;
+    return (
+      ruleDescriptions.length
+        ? `${ruleDescriptions.join("\n\n")}\n${relationshipPath}`
+        : relationshipPath
+    );
   }
 
   private showRelationshipTooltip(
@@ -487,8 +564,7 @@ export default class ConstraintRelationshipOverlay {
         .get(this.hoveredRelationshipKey)
         ?.classList.remove("cmConstraintRelationshipOverlayPath--hovered");
     this.hoveredRelationshipKey = key;
-    if (key)
-      this.paths.get(key)?.classList.add("cmConstraintRelationshipOverlayPath--hovered");
+    if (key) this.paths.get(key)?.classList.add("cmConstraintRelationshipOverlayPath--hovered");
   }
 
   private hideRelationshipTooltip(): void {
@@ -543,6 +619,7 @@ export default class ConstraintRelationshipOverlay {
     this.svg?.removeEventListener("pointermove", this.handleRelationshipPointerMove);
     this.svg?.removeEventListener("pointerout", this.handleRelationshipPointerOut);
     this.scrollRoot?.removeEventListener("scroll", this.handleScroll);
+    window.removeEventListener("resize", this.handleScroll);
     this.mutationObserver?.disconnect();
     this.mutationObserver = undefined;
     this.resizeObserver?.disconnect();
@@ -554,6 +631,10 @@ export default class ConstraintRelationshipOverlay {
     this.svg = undefined;
     this.relationshipTooltip?.remove();
     this.relationshipTooltip = undefined;
+    this.ruleDescriptionPanel?.remove();
+    this.ruleDescriptionPanel = undefined;
+    this.ruleDescriptionTitle = undefined;
+    this.ruleDescriptionText = undefined;
     this.paths.clear();
     this.hitPaths.clear();
     this.scrollRoot = undefined;
